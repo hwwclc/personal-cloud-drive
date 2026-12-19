@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>个人云盘</title>
+<meta name="theme-color" content="#0082c9" />
+<meta name="apple-mobile-web-app-title" content="个人云盘" />
+<link rel="stylesheet" href="/styles.css" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="mask-icon" href="/favicon.svg" color="#0082c9" />
+</head>
+<body>
+
+<!-- ============ 登录 / 注册 ============ -->
+<div id="auth-screen" class="auth-screen hidden">
+  <div class="auth-bg"></div>
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="auth-logo"><img src="/favicon.svg" alt="" /></div>
+      <h1>个人云盘</h1>
+      <p>安全存储 · 随时访问 · 自由分享</p>
+    </div>
+
+    <div class="auth-tabs">
+      <button class="auth-tab active" data-mode="login">登录</button>
+      <button class="auth-tab" data-mode="register">注册</button>
+    </div>
+
+    <form id="auth-form" autocomplete="on">
+      <label class="field">
+        <span class="field-label">用户名</span>
+        <input id="auth-username" name="username" type="text" placeholder="3-32 个字符" autocomplete="username" required />
+      </label>
+
+      <label class="field hidden" id="auth-displayname-field">
+        <span class="field-label">昵称 <em>可选</em></span>
+        <input id="auth-displayname" name="displayName" type="text" placeholder="显示在界面上的名字" />
+      </label>
+
+      <label class="field">
+        <span class="field-label">密码</span>
+        <input id="auth-password" name="password" type="password" placeholder="至少 6 位" autocomplete="current-password" required />
+        <button type="button" class="field-eye" id="auth-toggle-pw" aria-label="显示密码">👁</button>
+      </label>
+
+      <p class="auth-error" id="auth-error"></p>
+      <button type="submit" class="btn-primary btn-block" id="auth-submit">登录</button>
+    </form>
+
+    <p class="auth-foot">数据存储在你自己的服务器上</p>
+  </div>
+</div>
+
+<!-- ============ 主应用 ============ -->
+<div id="app-shell" class="app-shell hidden">
+
+  <!-- 顶栏 -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button class="icon-btn" id="btn-sidebar" title="展开/收起侧栏">☰</button>
+      <div class="brand">
+        <span class="brand-logo"><img src="/favicon.svg" alt="" /></span>
+        <span class="brand-name">个人云盘</span>
+      </div>
+    </div>
+
+    <div class="topbar-center">
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input id="search-input" type="search" placeholder="搜索文件…" autocomplete="off" />
+        <button class="search-clear hidden" id="search-clear">✕</button>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <button class="icon-btn" id="btn-view" title="切换视图">▦</button>
+      <button class="btn-primary" id="btn-upload">
+        <span class="btn-icon">⬆</span><span class="btn-text">上传</span>
+      </button>
+      <div class="user-menu">
+        <button class="avatar-btn" id="btn-user" title="账号">
+          <span id="user-avatar">?</span>
+        </button>
+        <div class="dropdown" id="user-dropdown">
+          <div class="dropdown-head">
+            <div class="dropdown-name" id="dd-name">—</div>
+            <div class="dropdown-sub" id="dd-user">—</div>
+          </div>
+          <button class="dropdown-item" id="dd-profile">账号设置</button>
+          <button class="dropdown-item" id="dd-shares">我的分享</button>
+          <button class="dropdown-item" id="dd-trash">回收站</button>
+          <div class="dropdown-sep"></div>
+          <button class="dropdown-item danger" id="dd-logout">退出登录</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="body-layout">
+    <!-- 移动端侧栏遮罩 -->
+    <div class="sidebar-mask hidden" id="sidebar-mask"></div>
+
+    <!-- 侧边栏 -->
+    <aside class="sidebar" id="sidebar">
+      <nav class="nav">
+        <a class="nav-item active" data-view="files">
+          <span class="nav-icon">📁</span><span class="nav-label">我的文件</span>
+        </a>
+        <a class="nav-item" data-view="favorites">
+          <span class="nav-icon">⭐</span><span class="nav-label">收藏</span>
+        </a>
+        <a class="nav-item" data-view="shared">
+          <span class="nav-icon">🔗</span><span class="nav-label">共享</span>
+        </a>
+        <a class="nav-item" data-view="trash">
+          <span class="nav-icon">🗑️</span><span class="nav-label">回收站</span>
+        </a>
+        <a class="nav-item hidden" data-view="admin" id="nav-admin">
+          <span class="nav-icon">🛠️</span><span class="nav-label">用户管理</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-section">
+        <div class="sidebar-title">
+          <span>目录</span>
+          <button class="icon-btn tiny" id="btn-new-root-folder" title="新建文件夹">＋</button>
+        </div>
+        <div class="folder-tree" id="folder-tree"></div>
+      </div>
+
+      <div class="storage-card" id="storage-card">
+        <div class="storage-head">
+          <span>存储空间</span>
+          <span class="storage-pct" id="storage-pct">0%</span>
+        </div>
+        <div class="storage-bar"><div class="storage-fill" id="storage-fill"></div></div>
+        <div class="storage-text" id="storage-text">0 B / 5 GB</div>
+      </div>
+    </aside>
+
+    <!-- 主内容区 -->
+    <main class="main">
+      <div class="toolbar">
+        <nav class="breadcrumb" id="breadcrumb"></nav>
+        <div class="toolbar-actions">
+          <div class="select-wrap">
+            <select id="sort-select" title="排序方式">
+              <option value="name">按名称</option>
+              <option value="updatedAt">按修改时间</option>
+              <option value="size">按大小</option>
+            </select>
+          </div>
+          <button class="icon-btn" id="btn-refresh" title="刷新">⟳</button>
+        </div>
+      </div>
+
+      <div class="content-area">
+        <!-- 列表视图 -->
+        <div class="file-list" id="file-list"></div>
+        <!-- 网格视图 -->
+        <div class="file-grid hidden" id="file-grid"></div>
+        <!-- 空状态 -->
+        <div class="empty-state hidden" id="empty-state">
+          <div class="empty-icon">📂</div>
+          <div class="empty-text">这里空空如也</div>
+          <button class="btn-primary" id="btn-empty-upload">上传文件</button>
+        </div>
+        <!-- 加载中 -->
+        <div class="loading-state hidden" id="loading-state"><div class="spinner"></div></div>
+        <!-- 管理员：用户管理 -->
+        <div class="admin-view hidden" id="admin-view"></div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<!-- ============ 拖拽上传遮罩 ============ -->
+<div id="drop-overlay" class="drop-overlay hidden">
+  <div class="drop-box">
+    <div class="drop-icon">📥</div>
+    <div class="drop-text">松开以上传到当前目录</div>
+  </div>
+</div>
+
+<!-- ============ 上传进度 ============ -->
+<div id="upload-panel" class="upload-panel hidden">
+  <div class="upload-head">
+    <span id="upload-title">上传中…</span>
+    <button class="icon-btn tiny" id="upload-collapse">▾</button>
+  </div>
+  <div class="upload-progress"><div class="upload-fill" id="upload-fill"></div></div>
+  <div class="upload-status" id="upload-status">准备中</div>
+  <div class="upload-list" id="upload-list"></div>
+</div>
+
+<!-- ============ 模态框 ============ -->
+<div id="modal-backdrop" class="modal-backdrop hidden">
+  <div class="modal" id="modal">
+    <div class="modal-head">
+      <h3 id="modal-title">标题</h3>
+      <button class="icon-btn" id="modal-close">✕</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+    <div class="modal-foot" id="modal-foot"></div>
+  </div>
+</div>
+
+<!-- ============ 右键菜单 ============ -->
+<div id="context-menu" class="context-menu hidden"></div>
+
+<!-- ============ 提示条 ============ -->
+<div id="toast-host" class="toast-host"></div>
+
+<!-- 文件选择 -->
+<input type="file" id="file-input" multiple hidden />
+
+<script src="/app.js" type="module"></script>
+</body>
+</html>

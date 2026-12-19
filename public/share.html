@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>分享文件 - 个人云盘</title>
+<meta name="theme-color" content="#0082c9" />
+<meta name="apple-mobile-web-app-title" content="个人云盘" />
+<link rel="stylesheet" href="/styles.css" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="mask-icon" href="/favicon.svg" color="#0082c9" />
+</head>
+<body>
+<div class="share-page">
+  <div class="share-card" id="share-card">
+    <div class="spinner" id="share-spinner"></div>
+    <div id="share-content" class="hidden">
+      <div class="share-icon" id="share-icon">📄</div>
+      <div class="share-name" id="share-name"></div>
+      <div class="share-meta" id="share-meta"></div>
+      <div id="share-password-wrap" class="hidden">
+        <label class="field" style="text-align:left">
+          <span class="field-label">访问密码</span>
+          <input id="share-password" type="password" placeholder="请输入访问密码" />
+        </label>
+        <p class="modal-error" id="share-error"></p>
+        <button class="btn-primary btn-block" id="share-verify">提取文件</button>
+      </div>
+      <div id="share-download-wrap" class="hidden">
+        <button class="btn-primary btn-block" id="share-download">⬇ 下载文件</button>
+      </div>
+    </div>
+    <div id="share-error-box" class="hidden">
+      <div class="share-icon">⚠️</div>
+      <div class="share-name">无法访问</div>
+      <div class="share-meta" id="share-error-text"></div>
+    </div>
+    <div class="share-brand"><img src="/favicon.svg" alt="" /> 个人云盘 · 分享文件</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  const token = location.pathname.split('/').pop();
+  const $ = (s) => document.querySelector(s);
+
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n < 1024) return `${n} B`;
+    const units = ['KB', 'MB', 'GB', 'TB'];
+    let v = n / 1024, i = 0;
+    while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; }
+    return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
+  }
+
+  function fail(message) {
+    document.title = '链接失效 - 个人云盘';
+    $('#share-spinner').classList.add('hidden');
+    $('#share-content').classList.add('hidden');
+    $('#share-error-box').classList.remove('hidden');
+    $('#share-error-text').textContent = message;
+  }
+
+  async function load() {
+    try {
+      const res = await fetch(`/api/public/${token}`);
+      const data = await res.json();
+      if (!res.ok) { fail(data.error || '分享链接无效'); return; }
+
+      document.title = `${data.name} - 分享文件 · 个人云盘`;
+      $('#share-spinner').classList.add('hidden');
+      $('#share-content').classList.remove('hidden');
+      $('#share-icon').textContent = data.type === 'folder' ? '📁' : '📄';
+      $('#share-name').textContent = data.name;
+      $('#share-meta').textContent = `${formatBytes(data.size)} · ${new Date(data.createdAt).toLocaleString('zh-CN')}`;
+
+      if (data.needsPassword) {
+        $('#share-password-wrap').classList.remove('hidden');
+        $('#share-password').focus();
+      } else {
+        $('#share-download-wrap').classList.remove('hidden');
+      }
+    } catch {
+      fail('网络异常，请稍后重试');
+    }
+  }
+
+  $('#share-verify').addEventListener('click', async () => {
+    const password = $('#share-password').value;
+    $('#share-error').textContent = '';
+    $('#share-verify').disabled = true;
+    try {
+      const res = await fetch(`/api/public/${token}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ password }),
+      });
+      const data = await res.json();
+      if (!res.ok) { $('#share-error').textContent = data.error || '验证失败'; return; }
+      $('#share-password-wrap').classList.add('hidden');
+      $('#share-download-wrap').classList.remove('hidden');
+    } catch {
+      $('#share-error').textContent = '网络异常，请稍后重试';
+    } finally {
+      $('#share-verify').disabled = false;
+    }
+  });
+
+  $('#share-password').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') $('#share-verify').click();
+  });
+
+  $('#share-download').addEventListener('click', () => {
+    location.href = `/api/public/${token}/download`;
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

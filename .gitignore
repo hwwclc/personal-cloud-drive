@@ -1,0 +1,14 @@
+node_modules/
+data/
+screenshots/
+*.log
+.DS_Store
+.env
+scripts/firewall-nodes.json
+scripts/firewall-nodes.txt
+scripts/paths.json
+
+# WorkBuddy 内部工作日志与项目数据（含账号信息，不应公开）
+.workbuddy/
+# 测试与诊断临时产物
+data/

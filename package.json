@@ -1,0 +1,28 @@
+{
+  "name": "personal-cloud-drive",
+  "version": "1.0.0",
+  "description": "个人云盘 - 类似 Nextcloud 的自托管文件管理器",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node scripts/launch.js",
+    "start:local": "node server.js",
+    "lan": "node scripts/launch.js",
+    "desktop": "node scripts/install-shortcut.js",
+    "desktop:autostart": "node scripts/install-shortcut.js --autostart",
+    "desktop:remove": "node scripts/install-shortcut.js --remove",
+    "stop": "node scripts/desktop-launcher.js stop",
+    "status": "node scripts/desktop-launcher.js status",
+    "test:desktop": "node scripts/test-desktop.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "multer": "^2.5.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.0"
+  }
+}
