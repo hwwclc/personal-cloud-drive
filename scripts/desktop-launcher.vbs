@@ -2,9 +2,8 @@
 '  Personal Cloud Drive - desktop launcher wrapper
 '  Hides the console window and delegates to desktop-launcher.js
 '
-'  The project path is passed via the PCD_HOME environment
-'  variable so that no non-ASCII path ever has to be embedded
-'  in this file (encoding-safe on all Windows locales).
+'  The project path is derived from this script's own location,
+'  so no machine-specific path is embedded in this file.
 '
 '  Node runtime lookup order:
 '    1. scripts\firewall-nodes.txt  - runtimes with a Windows Firewall
@@ -22,21 +21,12 @@ Dim shell, fso, root, nodeExe, cmd, workDir, launcher, listFile, f, line
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 
-root = shell.ExpandEnvironmentStrings("%PCD_HOME%")
-' 变量未定义时 Windows 会原样返回 "%PCD_HOME%"，不能只看 Len(root)。
-If Len(root) = 0 Or InStr(root, "%") > 0 Then
-    root = "D:\AI\WorkBuddy\2026-12-12-12-58-55"
-End If
+' 由脚本自身位置推导项目根目录，不在文件里写死任何本机路径。
+' 本脚本位于 <root>\scripts\desktop-launcher.vbs，向上两级即项目根。
+root = fso.GetParentFolderName(fso.GetParentFolderName(WScript.ScriptFullName))
 
 launcher = root & "\scripts\desktop-launcher.js"
 listFile = root & "\scripts\firewall-nodes.txt"
-
-' 环境变量即便指向了别处，也要确认脚本真的存在，否则回退到默认路径。
-If Not fso.FileExists(launcher) Then
-    root = "D:\AI\WorkBuddy\2026-12-12-12-58-55"
-    launcher = root & "\scripts\desktop-launcher.js"
-    listFile = root & "\scripts\firewall-nodes.txt"
-End If
 
 If Not fso.FileExists(launcher) Then
     MsgBox "Personal Cloud Drive launcher not found:" & vbCrLf & launcher, _

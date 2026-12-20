@@ -130,8 +130,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToP
   const files = targets.length
     ? targets
     : [
-      path.join('D:\\Desktop', '个人云盘-启动.lnk'),
-      path.join('D:\\Desktop', '个人云盘-停止.lnk'),
+      path.join(process.env.USERPROFILE || '', 'Desktop', '个人云盘-启动.lnk'),
+      path.join(process.env.USERPROFILE || '', 'Desktop', '个人云盘-停止.lnk'),
     ];
 
   let failed = 0;

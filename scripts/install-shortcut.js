@@ -62,8 +62,7 @@ function allowedHashes() {
       const m = String(p).match(/[\\/]bases[\\/]([a-f0-9]+)[\\/]node/i);
       if (m) out.push(m[1]);
     }
-  } catch { /* 回退到内置 */ }
-  if (!out.length) out.push('ca52cca8393ceb2a8741a52854fa7fa0', 'fa694f517e5995233c80a9a8db5212c2');
+  } catch { /* 清单不存在时由 bat 的通配符查找兜底 */ }
   return out;
 }
 
