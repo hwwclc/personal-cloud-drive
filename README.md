@@ -75,12 +75,13 @@ ALLOW_REGISTER=1 npm start   # 始终开放注册（多用户共用时使用）
 npm run desktop
 ```
 
-会在桌面创建启动/停止入口：
+会在桌面创建启动/停止/卸载入口：
 
 | 桌面图标 | 作用 |
 | --- | --- |
 | **云盘①一键启动.bat** | 启动服务（若已在运行则直接复用），随后用默认浏览器打开 |
 | **云盘②一键停止.bat** | 停止服务 |
+| **云盘③一键卸载.bat** | 打开卸载向导（交互式，见「卸载」章节） |
 
 双击**云盘①一键启动**即可使用：脚本会自动定位已放行防火墙的 node 运行时，以最小化窗口拉起服务，浏览器自动打开 http://localhost:3000。
 
@@ -91,6 +92,7 @@ npm run desktop
 ```bash
 npm run status              # 查询服务是否在运行
 npm run stop                # 停止服务
+npm run uninstall           # 交互式卸载（同桌面③图标）
 npm run desktop:remove      # 删除桌面快捷方式
 npm run desktop:autostart   # 同时创建开机自启项（写入系统启动目录）
 ```
@@ -110,6 +112,34 @@ npm run desktop:autostart   # 同时创建开机自启项（写入系统启动�
 ```bash
 npm run test:desktop    # 21 项：快捷方式格式、解析、VBS 校验、启停循环与幂等性
 ```
+
+## 卸载
+
+三种方式任选其一，效果一致（交互式卸载向导）：
+
+| 方式 | 适用场景 |
+| --- | --- |
+| 双击桌面 **云盘③一键卸载.bat** | 日常最常用，路径已内联 |
+| 在项目目录运行 `npm run uninstall` | 开发环境 |
+| 双击独立卸载包里的 **卸载.bat** | 桌面图标丢失 / 未打包过入口时（`data/releases/personal-cloud-drive-uninstall.zip`，解压后按提示拖入安装文件夹） |
+
+卸载向导分四步，**数据与程序默认都保留**，只清理入口，随时可 `npm start` 找回：
+
+1. **停止服务** —— 按 PID 文件与端口探测结束进程树；
+2. **清理入口** —— 删除桌面 ①启动 / ②停止 / ③卸载 图标、历史遗留 `.lnk` / `.vbs`、开机自启项；
+3. **（可选）删除数据** —— 默认否；需键入「删除数据」确认，默认先把 `data/` 备份到安装目录同级 `personal-cloud-drive-data-backup-<时间戳>/`；
+4. **（可选）删除程序文件夹** —— 默认否；需键入「删除程序」确认，数据仍在时会先自动备份，再删除整个安装目录（含 `node_modules`）。
+
+```bash
+npm run uninstall                 # 交互式卸载
+node scripts/uninstall.js --dry-run   # 只看卸载计划，不做任何修改
+npm run package:uninstall         # 重新打包独立卸载包（data/releases/personal-cloud-drive-uninstall.zip）
+npm run test:uninstall            # 卸载逻辑沙箱验证（不触碰真实数据）
+```
+
+命令行参数：`--dry-run`（只看计划）、`--root <目录>`（指定安装位置）、`--remove-data` / `--remove-app`（跳过询问）、`--keep-data` / `--keep-app`（强制保留）、`--no-backup`（删数据不备份，危险）。
+
+> 防火墙无需清理：局域网访问复用的是 node 运行时已有的放行规则，卸载不会新增或修改防火墙规则。数据删除属不可逆操作，向导要求键入确认短语且默认先备份；只要第 3 步选了保留，账号与文件就不会丢。
 
 ## 功能
 
@@ -241,6 +271,7 @@ GET    /api/stats                容量与统计
 node test/e2e.js         # 76 项接口断言（含头像上传/读取/类型校验/移除）
 node test/ui.js          # Playwright 渲染验证，截图输出到 screenshots/
 node test/ui-avatar.js   # 头像与搜索的浏览器端验证（需在开放注册的服务上跑）
+node scripts/test-uninstall.js   # 37 项卸载验证（沙箱进行，不触碰真实数据）
 ```
 
 UI 测试需要本地服务已在 3000 端口运行。

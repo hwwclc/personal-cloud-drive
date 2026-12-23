@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 在桌面创建「个人云盘」一键启动/停止入口。
+ * 在桌面创建「个人云盘」一键启动/停止/卸载入口。
  *
  *   node scripts/install-shortcut.js            创建桌面脚本
  *   node scripts/install-shortcut.js --autostart 额外创建开机自启项
@@ -16,6 +16,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { ROOT, pickNode } from './runtime.js';
 
@@ -72,12 +73,7 @@ export function batScript(action) {
   const allowedLines = allowedHashes().map(
     (h) => `if not defined NODE_EXE if exist "%LOCALAPPDATA%\\doubao\\user data\\sandbox_runtime\\bases\\${h}\\node\\node.exe" set "NODE_EXE=%LOCALAPPDATA%\\doubao\\user data\\sandbox_runtime\\bases\\${h}\\node\\node.exe"`,
   );
-  return [
-    '@echo off',
-    'setlocal',
-    `set "ROOT=${winRoot}"`,
-    'set "LAUNCHER=%ROOT%\\scripts\\desktop-launcher.js"',
-    '',
+  const nodeLookup = [
     'rem 1) firewall-allowed node runtimes (fixed hashes)',
     'set "NODE_EXE="',
     ...allowedLines,
@@ -86,6 +82,34 @@ export function batScript(action) {
     'rem 3) node on PATH',
     'if not defined NODE_EXE for /f "delims=" %%N in (\'where node 2^>nul\') do set "NODE_EXE=%%N"',
     'if not defined NODE_EXE (echo Node.js runtime not found & pause & exit /b 1)',
+  ];
+
+  // 卸载入口：需要可见控制台做交互确认，且最后自删（卸载脚本会跳过正在运行的本 bat）
+  if (action === 'uninstall') {
+    return [
+      '@echo off',
+      'setlocal',
+      `set "ROOT=${winRoot}"`,
+      '',
+      ...nodeLookup,
+      '',
+      'set "PCD_INVOKED_BAT=%~f0"',
+      '"%NODE_EXE%" "%ROOT%\\scripts\\uninstall.js" --root "%ROOT%"',
+      'echo.',
+      'echo Uninstall finished. You can close this window.',
+      'pause',
+      '(goto) 2>nul & del "%~f0"',
+      '',
+    ].join('\r\n');
+  }
+
+  return [
+    '@echo off',
+    'setlocal',
+    `set "ROOT=${winRoot}"`,
+    'set "LAUNCHER=%ROOT%\\scripts\\desktop-launcher.js"',
+    '',
+    ...nodeLookup,
     '',
     `start "" /min "%NODE_EXE%" "%LAUNCHER%" ${action}`,
     'exit /b 0',
@@ -97,6 +121,7 @@ export function desktopScripts() {
   return [
     { file: path.join(DESKTOP, '云盘①一键启动.bat'), action: 'start' },
     { file: path.join(DESKTOP, '云盘②一键停止.bat'), action: 'stop' },
+    { file: path.join(DESKTOP, '云盘③一键卸载.bat'), action: 'uninstall' },
   ];
 }
 
@@ -158,4 +183,7 @@ function main() {
   console.log(`运行时  : ${pickNode().exe}`);
 }
 
-main();
+// 仅在被直接执行时创建/清理入口，被 import（如测试）时只导出工具函数
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main();
+}

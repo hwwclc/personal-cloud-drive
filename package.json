@@ -13,7 +13,10 @@
     "desktop:remove": "node scripts/install-shortcut.js --remove",
     "stop": "node scripts/desktop-launcher.js stop",
     "status": "node scripts/desktop-launcher.js status",
-    "test:desktop": "node scripts/test-desktop.js"
+    "uninstall": "node scripts/uninstall.js",
+    "package:uninstall": "node scripts/build-uninstall-package.js",
+    "test:desktop": "node scripts/test-desktop.js",
+    "test:uninstall": "node scripts/test-uninstall.js"
   },
   "dependencies": {
     "express": "^4.19.2",
