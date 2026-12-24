@@ -224,6 +224,64 @@ async function main() {
   r = await req('GET', '/api/shares');
   check('我的分享列表', r.data.shares.length === 2);
 
+  // —— 分享链接系统：永久 / 限时 / 一次性 + 口令 ——
+  console.log('\n【分享有效期与一次性】');
+  r = await req('POST', '/api/shares', { nodeId: readme.id, password: '', expireMode: 'once' });
+  check('创建一次性分享成功', r.status === 201 && r.data.share.mode === 'once', `status=${r.status}`);
+  const onceShare = r.data.share;
+  check('一次性分享无到期时间', onceShare.expireAt === null && onceShare.usedAt === null);
+  r = await req('GET', `/api/public/${onceShare.token}`);
+  check('一次性分享首次可查看', r.status === 200 && r.data.mode === 'once');
+  r = await req('GET', `/api/public/${onceShare.token}/download`);
+  check('一次性分享首次下载成功', r.status === 200);
+  r = await req('GET', `/api/public/${onceShare.token}/download`);
+  check('一次性分享二次下载被拒', r.status === 410);
+  r = await req('GET', `/api/public/${onceShare.token}`);
+  check('一次性分享使用后查看被拒', r.status === 410);
+
+  r = await req('POST', '/api/shares', { nodeId: readme.id, password: '123456', expireMode: 'permanent' });
+  const permShare = r.data.share;
+  check('永久分享成功且无到期时间', r.status === 201 && permShare.mode === 'permanent' && permShare.expireAt === null);
+  check('所有者可拿到口令用于复制文本', permShare.password === '123456' && permShare.hasPassword === true);
+  r = await req('GET', `/api/public/${permShare.token}`);
+  check('永久分享公开信息正确', r.status === 200 && r.data.mode === 'permanent' && r.data.needsPassword === true);
+  r = await req('GET', `/api/public/${permShare.token}/download`);
+  check('永久分享未验证口令不可下载', r.status === 401);
+  r = await req('POST', `/api/public/${permShare.token}/verify`, { password: '000000' });
+  check('永久分享错误口令被拒', r.status === 401);
+  r = await req('POST', `/api/public/${permShare.token}/verify`, { password: '123456' });
+  check('永久分享正确口令通过', r.status === 200 && r.data.mode === 'permanent');
+
+  r = await req('POST', '/api/shares', { nodeId: readme.id, password: '', expireMode: 'timed', expireAt: Date.now() + 1200 });
+  const timedShare = r.data.share;
+  check('限时分享写入到期时间', r.status === 201 && timedShare.mode === 'timed' && timedShare.expireAt > Date.now());
+  r = await req('GET', `/api/public/${timedShare.token}`);
+  check('限时分享未到期可访问', r.status === 200 && r.data.mode === 'timed');
+  await new Promise((resolve) => setTimeout(resolve, 1400));
+  r = await req('GET', `/api/public/${timedShare.token}`);
+  check('限时分享到期后被拒', r.status === 410);
+  r = await req('GET', `/api/public/${timedShare.token}/download`);
+  check('限时分享到期后不可下载', r.status === 410);
+
+  r = await req('POST', '/api/shares', { nodeId: readme.id, password: '', expireMode: 'timed' });
+  check('限时分享缺少到期时间被拒', r.status === 400);
+  r = await req('POST', '/api/shares', { nodeId: readme.id, password: '', expireMode: 'timed', expireAt: Date.now() - 1000 });
+  check('限时分享过去时间被拒', r.status === 400);
+  r = await req('POST', '/api/shares', { nodeId: readme.id, password: '', expireMode: 'forever' });
+  check('无效有效期类型被拒', r.status === 400);
+  r = await req('POST', '/api/shares', { nodeId: readme.id, password: 'x'.repeat(33), expireMode: 'permanent' });
+  check('超长口令被拒', r.status === 400);
+
+  r = await req('GET', '/api/shares');
+  const onceListed = r.data.shares.find((s) => s.token === onceShare.token);
+  check('分享列表含一次性已使用状态', !!onceListed && onceListed.usedAt > 0 && onceListed.mode === 'once');
+  const permListed = r.data.shares.find((s) => s.token === permShare.token);
+  check('分享列表返回口令供复制文本', !!permListed && permListed.password === '123456');
+
+  for (const s of [onceShare, permShare, timedShare]) {
+    await req('DELETE', `/api/shares/${s.id}`);
+  }
+
   console.log('\n【回收站】');
   r = await req('POST', `/api/nodes/${blob.id}/trash`, {});
   check('移入回收站', r.status === 200);

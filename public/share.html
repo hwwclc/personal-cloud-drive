@@ -18,17 +18,20 @@
       <div class="share-icon" id="share-icon">📄</div>
       <div class="share-name" id="share-name"></div>
       <div class="share-meta" id="share-meta"></div>
+      <div class="share-expiry" id="share-expiry"></div>
       <div id="share-password-wrap" class="hidden">
         <label class="field" style="text-align:left">
-          <span class="field-label">访问密码</span>
-          <input id="share-password" type="password" placeholder="请输入访问密码" />
+          <span class="field-label">访问口令</span>
+          <input id="share-password" type="text" maxlength="32" autocomplete="off" placeholder="请输入访问口令" />
         </label>
         <p class="modal-error" id="share-error"></p>
-        <button class="btn-primary btn-block" id="share-verify">提取文件</button>
+        <button class="btn-primary btn-block" id="share-verify">验证口令</button>
       </div>
       <div id="share-download-wrap" class="hidden">
+        <p class="share-once-tip hidden" id="share-once-tip">⚠️ 此链接为一次性分享，成功下载后立即失效。</p>
         <button class="btn-primary btn-block" id="share-download">⬇ 下载文件</button>
       </div>
+      <button class="btn-secondary btn-block share-copy-link" id="share-copy-link">🔗 复制链接</button>
     </div>
     <div id="share-error-box" class="hidden">
       <div class="share-icon">⚠️</div>
@@ -43,6 +46,7 @@
 (function () {
   const token = location.pathname.split('/').pop();
   const $ = (s) => document.querySelector(s);
+  let shareInfo = null;
 
   function formatBytes(bytes) {
     const n = Number(bytes) || 0;
@@ -53,6 +57,14 @@
     return `${v.toFixed(v >= 100 || i === 0 ? 0 : 1)} ${units[i]}`;
   }
 
+  function expiryText(data) {
+    if (data.mode === 'once') return '一次性有效 · 仅可下载一次，下载后链接立即失效';
+    if (data.mode === 'timed' && data.expireAt) {
+      return `限时有效 · ${new Date(data.expireAt).toLocaleString('zh-CN')} 到期`;
+    }
+    return '永久有效';
+  }
+
   function fail(message) {
     document.title = '链接失效 - 个人云盘';
     $('#share-spinner').classList.add('hidden');
@@ -61,24 +73,33 @@
     $('#share-error-text').textContent = message;
   }
 
+  function showDownload() {
+    $('#share-download-wrap').classList.remove('hidden');
+    if (shareInfo && shareInfo.mode === 'once') {
+      $('#share-once-tip').classList.remove('hidden');
+    }
+  }
+
   async function load() {
     try {
       const res = await fetch(`/api/public/${token}`);
       const data = await res.json();
       if (!res.ok) { fail(data.error || '分享链接无效'); return; }
 
+      shareInfo = data;
       document.title = `${data.name} - 分享文件 · 个人云盘`;
       $('#share-spinner').classList.add('hidden');
       $('#share-content').classList.remove('hidden');
       $('#share-icon').textContent = data.type === 'folder' ? '📁' : '📄';
       $('#share-name').textContent = data.name;
       $('#share-meta').textContent = `${formatBytes(data.size)} · ${new Date(data.createdAt).toLocaleString('zh-CN')}`;
+      $('#share-expiry').textContent = expiryText(data);
 
       if (data.needsPassword) {
         $('#share-password-wrap').classList.remove('hidden');
         $('#share-password').focus();
       } else {
-        $('#share-download-wrap').classList.remove('hidden');
+        showDownload();
       }
     } catch {
       fail('网络异常，请稍后重试');
@@ -99,7 +120,7 @@
       const data = await res.json();
       if (!res.ok) { $('#share-error').textContent = data.error || '验证失败'; return; }
       $('#share-password-wrap').classList.add('hidden');
-      $('#share-download-wrap').classList.remove('hidden');
+      showDownload();
     } catch {
       $('#share-error').textContent = '网络异常，请稍后重试';
     } finally {
@@ -112,7 +133,22 @@
   });
 
   $('#share-download').addEventListener('click', () => {
+    if (shareInfo && shareInfo.mode === 'once') {
+      if (!confirm('这是一次性分享链接，下载后链接将立即失效，确定继续吗？')) return;
+    }
     location.href = `/api/public/${token}/download`;
+  });
+
+  $('#share-copy-link').addEventListener('click', async () => {
+    const url = location.href;
+    const btn = $('#share-copy-link');
+    try {
+      await navigator.clipboard.writeText(url);
+      btn.textContent = '✅ 已复制链接';
+      setTimeout(() => { btn.textContent = '🔗 复制链接'; }, 1600);
+    } catch {
+      prompt('请复制此链接：', url);
+    }
   });
 
   load();

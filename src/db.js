@@ -46,6 +46,17 @@ export function load() {
       first.isAdmin = true;
       migrated = true;
     }
+    // 兼容旧分享数据：补全有效期类型与一次性使用时间
+    for (const share of db.shares.values()) {
+      if (!share.mode) {
+        share.mode = share.expireAt ? 'timed' : 'permanent';
+        migrated = true;
+      }
+      if (share.usedAt === undefined) {
+        share.usedAt = null;
+        migrated = true;
+      }
+    }
     if (migrated) persistNow();
   } catch (err) {
     console.error('[db] 解析失败，使用空库启动:', err.message);
@@ -239,7 +250,10 @@ export function createShare(share) {
     nodeId: share.nodeId,
     token: share.token,
     password: share.password ?? null,
+    // permanent | timed（到期失效） | once（首次成功下载后失效）
+    mode: share.mode || (share.expireAt ? 'timed' : 'permanent'),
     expireAt: share.expireAt ?? null,
+    usedAt: null,
     views: 0,
     downloads: 0,
     createdAt: Date.now(),

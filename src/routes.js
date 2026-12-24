@@ -775,6 +775,23 @@ router.get('/nodes/:id/preview', requireAuth, (req, res) => {
 
 /* ------------------------- 分享 ------------------------- */
 
+const SHARE_MODES = new Set(['permanent', 'timed', 'once']);
+
+function shareModeOf(share) {
+  return share.mode || (share.expireAt ? 'timed' : 'permanent');
+}
+
+/** 分享当前是否仍可用；可用返回 null，否则返回应返回给客户端的错误 */
+function shareUnavailable(share) {
+  if (shareModeOf(share) === 'once' && share.usedAt) {
+    return { status: 410, error: '一次性分享链接已被使用' };
+  }
+  if (share.expireAt && share.expireAt < Date.now()) {
+    return { status: 410, error: '分享链接已过期' };
+  }
+  return null;
+}
+
 router.post('/shares', requireAuth, (req, res) => {
   const node = assertOwner(req, req.body?.nodeId);
   if (!node) {
@@ -782,13 +799,48 @@ router.post('/shares', requireAuth, (req, res) => {
     return;
   }
   const password = String(req.body?.password || '').trim() || null;
-  const expireDays = Number(req.body?.expireDays) || 0;
+  if (password && password.length > 32) {
+    res.status(400).json({ error: '访问口令最长 32 个字符' });
+    return;
+  }
+
+  // 新协议：expireMode = permanent | timed | once；兼容旧客户端的 expireDays
+  let mode = req.body?.expireMode;
+  if (mode === undefined || mode === null || mode === '') {
+    const legacyDays = Number(req.body?.expireDays) || 0;
+    mode = legacyDays > 0 ? 'timed' : 'permanent';
+  }
+  mode = String(mode);
+  if (!SHARE_MODES.has(mode)) {
+    res.status(400).json({ error: '无效的有效期类型' });
+    return;
+  }
+
+  let expireAt = null;
+  if (mode === 'timed') {
+    const rawAt = Number(req.body?.expireAt);
+    const legacyDays = Number(req.body?.expireDays) || 0;
+    if (Number.isFinite(rawAt) && rawAt > 0) {
+      if (rawAt <= Date.now()) {
+        res.status(400).json({ error: '到期时间必须晚于当前时间' });
+        return;
+      }
+      expireAt = rawAt;
+    } else if (legacyDays > 0) {
+      expireAt = Date.now() + legacyDays * 24 * 3600 * 1000;
+    } else {
+      res.status(400).json({ error: '限时分享需要设置到期时间' });
+      return;
+    }
+  }
+
   const share = store.createShare({
     userId: req.user.id,
     nodeId: node.id,
     token: randomToken(16),
     password,
-    expireAt: expireDays > 0 ? Date.now() + expireDays * 24 * 3600 * 1000 : null,
+    mode,
+    expireAt,
   });
   res.status(201).json({ share: serializeShare(share) });
 });
@@ -803,7 +855,11 @@ function serializeShare(share) {
     type: node ? node.type : 'file',
     size: node ? node.size : 0,
     hasPassword: !!share.password,
-    expireAt: share.expireAt,
+    // 仅返回给分享所有者（登录态），用于生成可复制的分享文本
+    password: share.password || null,
+    mode: shareModeOf(share),
+    expireAt: share.expireAt || null,
+    usedAt: share.usedAt || null,
     views: share.views,
     downloads: share.downloads,
     createdAt: share.createdAt,
@@ -833,8 +889,9 @@ router.get('/public/:token', (req, res) => {
     res.status(404).json({ error: '分享链接无效或已被删除' });
     return;
   }
-  if (share.expireAt && share.expireAt < Date.now()) {
-    res.status(410).json({ error: '分享链接已过期' });
+  const blocked = shareUnavailable(share);
+  if (blocked) {
+    res.status(blocked.status).json({ error: blocked.error });
     return;
   }
   const node = store.getNode(share.nodeId);
@@ -846,6 +903,8 @@ router.get('/public/:token', (req, res) => {
   store.persist();
   res.json({
     needsPassword: !!share.password,
+    mode: shareModeOf(share),
+    expireAt: share.expireAt || null,
     name: node.name,
     type: node.type,
     size: node.size,
@@ -860,8 +919,13 @@ router.post('/public/:token/verify', (req, res) => {
     res.status(404).json({ error: '分享链接无效' });
     return;
   }
+  const blocked = shareUnavailable(share);
+  if (blocked) {
+    res.status(blocked.status).json({ error: blocked.error });
+    return;
+  }
   if (share.password && String(req.body?.password || '') !== share.password) {
-    res.status(401).json({ error: '访问密码不正确' });
+    res.status(401).json({ error: '访问口令不正确' });
     return;
   }
   const node = store.getNode(share.nodeId);
@@ -872,7 +936,7 @@ router.post('/public/:token/verify', (req, res) => {
   const token = randomToken(16);
   store.createSession(token, `share:${share.id}`, Date.now() + 3600 * 1000);
   res.setHeader('Set-Cookie', `pcd_share=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=3600`);
-  res.json({ ok: true, token });
+  res.json({ ok: true, token, mode: shareModeOf(share) });
 });
 
 router.get('/public/:token/download', (req, res) => {
@@ -881,15 +945,16 @@ router.get('/public/:token/download', (req, res) => {
     res.status(404).json({ error: '分享链接无效' });
     return;
   }
-  if (share.expireAt && share.expireAt < Date.now()) {
-    res.status(410).json({ error: '分享链接已过期' });
+  const blocked = shareUnavailable(share);
+  if (blocked) {
+    res.status(blocked.status).json({ error: blocked.error });
     return;
   }
   const cookies = parseCookies(req.headers.cookie || '');
   const session = cookies.pcd_share ? store.getSession(cookies.pcd_share) : null;
   const authorized = !share.password || (session && session.userId === `share:${share.id}`);
   if (!authorized) {
-    res.status(401).json({ error: '需要访问密码' });
+    res.status(401).json({ error: '需要访问口令' });
     return;
   }
   const node = store.getNode(share.nodeId);
@@ -906,6 +971,8 @@ router.get('/public/:token/download', (req, res) => {
     res.status(404).json({ error: '文件内容缺失' });
     return;
   }
+  // 一次性链接：校验全部通过后消耗，之后再访问一律 410
+  if (shareModeOf(share) === 'once') share.usedAt = Date.now();
   share.downloads += 1;
   store.persist();
   res.setHeader('Content-Type', node.mime || 'application/octet-stream');

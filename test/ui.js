@@ -19,7 +19,10 @@ async function shot(page, name) {
 
 const run = async () => {
   const browser = await chromium.launch();
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 900 },
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
   const page = await context.newPage();
 
   page.on('console', (msg) => {
@@ -100,20 +103,49 @@ const run = async () => {
   await page.waitForSelector('#context-menu:not(.hidden)');
   await page.click('[data-ctx="share"]');
   await page.waitForSelector('#share-password');
+  await page.click('#share-gen-password');
+  const generatedPwd = await page.inputValue('#share-password');
+  console.log(`  ✅ 已生成随机口令（${generatedPwd.length} 位）`);
+  await page.selectOption('#share-mode', 'timed');
+  await page.waitForSelector('#share-timed-wrap:not(.hidden)');
+  await shot(page, '08-share-dialog');
+  await page.selectOption('#share-mode', 'permanent');
   await page.click('#modal-foot [data-act="ok"]');
-  await page.waitForTimeout(900);
+  await page.waitForSelector('#share-result:not(.hidden)');
+  await page.waitForTimeout(500);
   await shot(page, '08-share');
-  const link = await page.inputValue('#share-link');
-  console.log(`  ✅ 分享链接: ${link}`);
+  const shareText = await page.inputValue('#share-text');
+  if (!shareText.includes('/s/')) errors.push('分享文本缺少链接');
+  if (!shareText.includes(generatedPwd)) errors.push('分享文本缺少口令');
+  if (!shareText.includes('永久有效')) errors.push('分享文本缺有效期说明');
+  console.log('  ✅ 分享文本已生成（含链接、口令、有效期）');
+  const linkMatch = shareText.match(/https?:\/\/\S+\/s\/[a-f0-9]+/);
+  const link = linkMatch ? linkMatch[0] : '';
+  const clip = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
+  // Windows 剪贴板会把 LF 规范成 CRLF，比较前统一换行符
+  if (clip.replace(/\r\n/g, '\n') !== shareText) {
+    errors.push('自动复制到剪贴板的文本与分享文本不一致');
+  } else {
+    console.log('  ✅ 分享文本已自动复制到剪贴板');
+  }
   await page.click('#modal-close');
 
   console.log('\n【分享页】');
-  const guest = await context.browser().newContext({ viewport: { width: 1000, height: 700 } });
+  const guest = await browser.newContext({ viewport: { width: 1000, height: 700 } });
   const gpage = await guest.newPage();
   gpage.on('pageerror', (err) => errors.push(`[share pageerror] ${err.message}`));
   await gpage.goto(link, { waitUntil: 'networkidle' });
   await gpage.waitForSelector('#share-content:not(.hidden), #share-error-box:not(.hidden)');
-  await gpage.waitForTimeout(600);
+  await gpage.waitForTimeout(500);
+  if (await gpage.locator('#share-password-wrap:not(.hidden)').count()) {
+    await gpage.fill('#share-password', generatedPwd);
+    await gpage.click('#share-verify');
+    await gpage.waitForSelector('#share-download-wrap:not(.hidden)');
+    console.log('  ✅ 分享页口令验证通过');
+  } else {
+    errors.push('分享页未显示口令输入框');
+  }
+  await gpage.waitForTimeout(400);
   await gpage.screenshot({ path: path.join(SHOT_DIR, '09-share-page.png') });
   console.log('  📸 09-share-page.png');
 
@@ -125,6 +157,39 @@ const run = async () => {
   if (download) console.log(`  ✅ 分享页下载成功: ${download.suggestedFilename()}`);
   else errors.push('分享页下载未触发');
   await guest.close();
+
+  console.log('\n【一次性分享】');
+  await page.click('#file-list .list-row >> nth=0 >> .cell-actions .icon-btn >> nth=-1');
+  await page.waitForSelector('#context-menu:not(.hidden)');
+  await page.click('[data-ctx="share"]');
+  await page.waitForSelector('#share-password');
+  await page.selectOption('#share-mode', 'once');
+  await page.click('#modal-foot [data-act="ok"]');
+  await page.waitForSelector('#share-result:not(.hidden)');
+  await page.waitForTimeout(400);
+  const onceText = await page.inputValue('#share-text');
+  if (!onceText.includes('一次性')) errors.push('一次性分享文本缺有效期说明');
+  const onceLink = (onceText.match(/https?:\/\/\S+\/s\/[a-f0-9]+/) || [''])[0];
+  await page.click('#modal-close');
+
+  const guest2 = await browser.newContext({ viewport: { width: 1000, height: 700 } });
+  const g2 = await guest2.newPage();
+  await g2.goto(onceLink, { waitUntil: 'networkidle' });
+  await g2.waitForSelector('#share-once-tip:not(.hidden)');
+  console.log('  ✅ 分享页显示一次性提示');
+  g2.once('dialog', (d) => d.accept());
+  const [dl2] = await Promise.all([
+    g2.waitForEvent('download', { timeout: 8000 }).catch(() => null),
+    g2.click('#share-download'),
+  ]);
+  if (dl2) console.log('  ✅ 一次性分享下载成功');
+  else errors.push('一次性分享未触发下载');
+  await g2.reload({ waitUntil: 'networkidle' });
+  await g2.waitForSelector('#share-error-box:not(.hidden)');
+  const onceErr = await g2.locator('#share-error-text').innerText();
+  if (onceErr.includes('已被使用') || onceErr.includes('失效')) console.log(`  ✅ 一次性链接下载后立即失效：${onceErr}`);
+  else errors.push(`一次性链接未失效: ${onceErr}`);
+  await guest2.close();
 
   console.log('\n【回收站】');
   await page.click('#file-list .list-row >> nth=0 >> .cell-actions .icon-btn >> nth=-1');

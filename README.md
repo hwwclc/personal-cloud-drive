@@ -154,7 +154,7 @@ npm run test:uninstall            # 卸载逻辑沙箱验证（不触碰真实�
 | 回收站 | 删除进回收站、还原、彻底删除、清空回收站 |
 | 搜索 | 按文件名实时搜索，跨目录 |
 | 收藏 | 一键收藏 / 取消收藏，收藏夹独立视图 |
-| 分享 | 生成分享链接，可设访问密码与有效期；独立分享落地页，无需登录即可下载 |
+| 分享 | 生成分享链接：可选访问口令（支持随机生成），有效期支持**永久 / 限时（预设或自定义到期时间）/ 一次性（首次下载后失效）**；生成后自动把「链接 + 口令 + 有效期」分享文本复制到剪贴板，分享列表可再次复制文本或链接；独立分享落地页，无需登录即可下载 |
 | 容量 | 实时统计已用空间与配额；管理员可在界面中修改任意用户配额，普通用户不可自行修改 |
 | 多用户 | 每个用户数据完全隔离，跨用户访问一律拒绝；公开注册默认创号后自动关闭 |
 | 管理员 | 首个注册账号自动成为管理员，侧栏出现「用户管理」；可查看所有账号信息、用量统计并修改存储配额 |
@@ -244,13 +244,14 @@ POST   /api/files/upload         上传（multipart，字段 files）
 GET    /api/nodes/:id/download    下载（?inline=1 内联）
 GET    /api/nodes/:id/preview     文本预览
 
-POST   /api/shares               创建分享
-GET    /api/shares               我的分享
+POST   /api/shares               创建分享，body: { nodeId, password?, expireMode: 'permanent'|'timed'|'once', expireAt? }
+                                 （expireMode 省略时兼容旧参数 expireDays；timed 需 expireAt 毫秒时间戳或 expireDays）
+GET    /api/shares               我的分享（含 mode / password / usedAt，仅供所有者生成分享文本）
 DELETE /api/shares/:id           删除分享
 
-GET    /api/public/:token        分享元信息
-POST   /api/public/:token/verify 校验访问密码
-GET    /api/public/:token/download 公开下载
+GET    /api/public/:token        分享元信息（needsPassword / mode / expireAt；过期或已用返回 410）
+POST   /api/public/:token/verify 校验访问口令（错误 401，过期/已用 410）
+GET    /api/public/:token/download 公开下载（一次性链接校验通过后消耗，再次访问返回 410）
 
 GET    /api/stats                容量与统计
 ```
@@ -268,7 +269,7 @@ GET    /api/stats                容量与统计
 ## 测试
 
 ```bash
-node test/e2e.js         # 76 项接口断言（含头像上传/读取/类型校验/移除）
+node test/e2e.js         # 98 项接口断言（含头像、管理员、分享永久/限时/一次性/口令）
 node test/ui.js          # Playwright 渲染验证，截图输出到 screenshots/
 node test/ui-avatar.js   # 头像与搜索的浏览器端验证（需在开放注册的服务上跑）
 node scripts/test-uninstall.js   # 37 项卸载验证（沙箱进行，不触碰真实数据）

@@ -758,53 +758,185 @@ function isDescendantId(flat, candidateId, ancestorId) {
   return false;
 }
 
+/* ================= 分享 ================= */
+
+function shareModeOf(s) {
+  return s.mode || (s.expireAt ? 'timed' : 'permanent');
+}
+
+function shareUrl(token) {
+  return `${location.origin}/s/${token}`;
+}
+
+function shareExpiryLabel(s) {
+  const mode = shareModeOf(s);
+  if (mode === 'once') return '一次性有效（首次下载后失效）';
+  if (mode === 'timed' && s.expireAt) return `${formatTime(s.expireAt)} 到期`;
+  return '永久有效';
+}
+
+/** 根据分享信息生成可直接粘贴发送的分享文本 */
+function buildShareText(s) {
+  const lines = [`【个人云盘分享】${s.name}`, `链接：${shareUrl(s.token)}`];
+  if (s.password) lines.push(`口令：${s.password}`);
+  lines.push(`有效期：${shareExpiryLabel(s)}`);
+  return lines.join('\n');
+}
+
+async function copyToClipboard(text, okMessage = '已复制') {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(okMessage, 'success');
+    return true;
+  } catch {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      if (ok) {
+        toast(okMessage, 'success');
+        return true;
+      }
+    } catch { /* 落到 prompt */ }
+    prompt('请手动复制以下内容：', text);
+    return false;
+  }
+}
+
+function randomShareCode() {
+  let code = '';
+  for (let i = 0; i < 6; i += 1) code += Math.floor(Math.random() * 10);
+  return code;
+}
+
 function openShareDialog(node) {
   openModal({
     title: '创建分享链接',
-    body: `<p class="modal-note">任何获得此链接的人都可以${node.type === 'file' ? '下载' : '查看'}「${escapeHtml(node.name)}」</p>
+    body: `<p class="modal-note">任何拿到链接${'（和口令）'}的人都可以${node.type === 'file' ? '下载' : '查看'}「${escapeHtml(node.name)}」</p>
       <label class="field">
-        <span class="field-label">访问密码 <em>可选</em></span>
-        <input id="share-password" type="text" placeholder="留空表示无需密码" />
+        <span class="field-label">访问口令 <em>可选</em></span>
+        <div class="input-row">
+          <input id="share-password" type="text" maxlength="32" autocomplete="off" placeholder="留空表示无需口令" />
+          <button type="button" class="btn-secondary" id="share-gen-password">随机</button>
+        </div>
       </label>
       <label class="field">
         <span class="field-label">有效期</span>
-        <select id="share-expire">
-          <option value="0">永久有效</option>
-          <option value="1">1 天</option>
-          <option value="7">7 天</option>
-          <option value="30">30 天</option>
+        <select id="share-mode">
+          <option value="permanent">永久有效</option>
+          <option value="timed">限时有效</option>
+          <option value="once">一次性（仅可下载一次）</option>
         </select>
       </label>
+      <div id="share-timed-wrap" class="hidden">
+        <label class="field">
+          <span class="field-label">到期时间</span>
+          <div class="input-row">
+            <select id="share-timed-preset">
+              <option value="3600">1 小时</option>
+              <option value="86400" selected>1 天</option>
+              <option value="604800">7 天</option>
+              <option value="2592000">30 天</option>
+              <option value="custom">自定义</option>
+            </select>
+            <input id="share-timed-custom" type="datetime-local" class="hidden" />
+          </div>
+        </label>
+      </div>
+      <p class="hint" id="share-mode-hint">永久有效：除非手动删除，链接一直可用。</p>
       <p class="modal-error" id="share-error"></p>
-      <div class="share-link-box hidden" id="share-link-box">
-        <input id="share-link" readonly />
-        <button class="btn-secondary" id="share-copy">复制</button>
+      <div class="share-result hidden" id="share-result">
+        <label class="field">
+          <span class="field-label">分享文本（已自动复制到剪贴板）</span>
+          <textarea id="share-text" rows="5" readonly></textarea>
+        </label>
+        <div class="share-result-actions">
+          <button type="button" class="btn-secondary" id="share-copy-text">复制分享文本</button>
+          <button type="button" class="btn-secondary" id="share-copy-link">仅复制链接</button>
+        </div>
       </div>`,
     footer: `<button class="btn-secondary" data-act="cancel">关闭</button>
              <button class="btn-primary" data-act="ok">生成分享链接</button>`,
   });
 
+  const modeSel = $('#share-mode');
+  const timedWrap = $('#share-timed-wrap');
+  const presetSel = $('#share-timed-preset');
+  const customInput = $('#share-timed-custom');
+  const hint = $('#share-mode-hint');
+
+  const syncModeUi = () => {
+    const mode = modeSel.value;
+    timedWrap.classList.toggle('hidden', mode !== 'timed');
+    customInput.classList.toggle('hidden', presetSel.value !== 'custom');
+    hint.textContent = mode === 'once'
+      ? '一次性：链接只能成功下载一次，下载后立即失效。'
+      : mode === 'timed'
+        ? '限时：到达到期时间后链接自动失效。'
+        : '永久有效：除非手动删除，链接一直可用。';
+  };
+  modeSel.addEventListener('change', syncModeUi);
+  presetSel.addEventListener('change', syncModeUi);
+  syncModeUi();
+
+  $('#share-gen-password').onclick = () => {
+    $('#share-password').value = randomShareCode();
+  };
+
+  let lastShare = null;
+
   $('#modal-foot [data-act="ok"]').onclick = async () => {
+    const mode = modeSel.value;
+    const password = $('#share-password').value.trim();
+    if (password.length > 32) {
+      $('#share-error').textContent = '访问口令最长 32 个字符';
+      return;
+    }
+    let expireAt = null;
+    if (mode === 'timed') {
+      if (presetSel.value === 'custom') {
+        const ts = new Date(customInput.value).getTime();
+        if (!customInput.value || !Number.isFinite(ts)) {
+          $('#share-error').textContent = '请选择到期时间';
+          return;
+        }
+        if (ts <= Date.now()) {
+          $('#share-error').textContent = '到期时间必须晚于当前时间';
+          return;
+        }
+        expireAt = ts;
+      } else {
+        expireAt = Date.now() + Number(presetSel.value) * 1000;
+      }
+    }
+    $('#share-error').textContent = '';
+    const okBtn = $('#modal-foot [data-act="ok"]');
+    okBtn.disabled = true;
     try {
       const data = await api('/shares', {
         method: 'POST',
-        body: {
-          nodeId: node.id,
-          password: $('#share-password').value.trim(),
-          expireDays: Number($('#share-expire').value),
-        },
+        body: { nodeId: node.id, password, expireMode: mode, expireAt },
       });
-      const url = `${location.origin}/s/${data.share.token}`;
-      $('#share-link-box').classList.remove('hidden');
-      $('#share-link').value = url;
-      $('#modal-foot [data-act="ok"]').textContent = '重新生成';
-      $('#share-copy').onclick = async () => {
-        try {
-          await navigator.clipboard.writeText(url);
-          toast('链接已复制', 'success');
-        } catch { $('#share-link').select(); }
-      };
-    } catch (err) { $('#share-error').textContent = err.message; }
+      lastShare = data.share;
+      const text = buildShareText(lastShare);
+      $('#share-text').value = text;
+      $('#share-result').classList.remove('hidden');
+      okBtn.textContent = '再生成一条';
+      $('#share-copy-text').onclick = () => copyToClipboard(buildShareText(lastShare), '分享文本已复制');
+      $('#share-copy-link').onclick = () => copyToClipboard(shareUrl(lastShare.token), '链接已复制');
+      await copyToClipboard(text, '分享链接已生成，分享文本已复制');
+      if (state.view === 'shared') await renderSharedView();
+    } catch (err) {
+      $('#share-error').textContent = err.message;
+    } finally {
+      okBtn.disabled = false;
+    }
   };
 }
 
@@ -939,32 +1071,48 @@ async function renderSharedView() {
   }
 
   list.innerHTML = `<div class="share-list">${state.shares.map((s) => {
+    const mode = shareModeOf(s);
     const expired = s.expireAt && s.expireAt < Date.now();
-    return `<div class="share-row">
+    const used = mode === 'once' && s.usedAt;
+    const dead = expired || used;
+    const modeBadge = mode === 'once'
+      ? '<span class="badge">一次性</span>'
+      : mode === 'timed' ? '<span class="badge">限时</span>' : '<span class="badge">永久</span>';
+    const stateBadge = used
+      ? '<span class="badge gray">已使用</span>'
+      : (expired ? '<span class="badge gray">已过期</span>' : '');
+    const meta = [
+      `访问 ${s.views} 次`,
+      `下载 ${s.downloads} 次`,
+      shareExpiryLabel(s),
+      used ? `使用于 ${formatTime(s.usedAt)}` : null,
+    ].filter(Boolean).join(' · ');
+    return `<div class="share-row${dead ? ' dead' : ''}">
       <span class="file-icon">${s.type === 'folder' ? '📁' : '📄'}</span>
       <div class="share-main">
         <div class="share-name">${escapeHtml(s.name)}
-          ${s.hasPassword ? '<span class="badge">密码</span>' : ''}
-          ${expired ? '<span class="badge gray">已过期</span>' : ''}
+          ${modeBadge}
+          ${s.hasPassword ? '<span class="badge">口令</span>' : ''}
+          ${stateBadge}
         </div>
-        <div class="share-meta">访问 ${s.views} 次 · 下载 ${s.downloads} 次
-          ${s.expireAt ? ` · ${formatTime(s.expireAt)} 到期` : ' · 永久有效'}</div>
+        <div class="share-meta">${meta}</div>
       </div>
       <div class="share-actions">
+        <button class="btn-secondary" data-share-text="${s.token}">复制文本</button>
         <button class="btn-secondary" data-share-copy="${s.token}">复制链接</button>
         <button class="icon-btn" data-share-del="${s.id}" title="删除分享">🗑</button>
       </div>
     </div>`;
   }).join('')}</div>`;
 
-  $$('[data-share-copy]', list).forEach((btn) => {
-    btn.onclick = async () => {
-      const url = `${location.origin}/s/${btn.dataset.shareCopy}`;
-      try {
-        await navigator.clipboard.writeText(url);
-        toast('链接已复制', 'success');
-      } catch { prompt('复制此链接：', url); }
+  $$('[data-share-text]', list).forEach((btn) => {
+    btn.onclick = () => {
+      const share = state.shares.find((x) => x.token === btn.dataset.shareText);
+      if (share) copyToClipboard(buildShareText(share), '分享文本已复制');
     };
+  });
+  $$('[data-share-copy]', list).forEach((btn) => {
+    btn.onclick = () => copyToClipboard(shareUrl(btn.dataset.shareCopy), '链接已复制');
   });
   $$('[data-share-del]', list).forEach((btn) => {
     btn.onclick = async () => {
